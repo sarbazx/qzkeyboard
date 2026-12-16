@@ -1,0 +1,22 @@
+[package]
+name = "qzkeyboard"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dirs = "7.0.0"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland"] }
+rand = "0.10.5"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+[features]
+# Compile Metal shaders at startup instead of at build time, so building on
+# macOS does not require the Metal Toolchain (`xcodebuild -downloadComponent
+# MetalToolchain`). Disable with `--no-default-features` for slightly faster startup.
+default = ["runtime-shaders"]
+runtime-shaders = ["gpui_platform/runtime_shaders"]
+
+[profile.dev.package."*"]
+opt-level = 2
