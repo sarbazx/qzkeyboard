@@ -91,14 +91,13 @@ impl Palette {
                     .text_color(self.foreground)
                     .child(value),
             )
-            .when_some(hint, |el, hint| {
-                el.child(
-                    div()
-                        .text_xs()
-                        .text_color(self.muted_foreground)
-                        .child(hint),
-                )
-            })
+            // Always reserve the hint line so every card in a row lines up.
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(self.muted_foreground)
+                    .child(hint.unwrap_or_else(|| "\u{a0}".to_string())),
+            )
     }
 }
 
@@ -409,6 +408,7 @@ impl Trainer {
             (!lesson.is_free_practice()).then(|| format!("мақсат {:.0}%", lesson.goal_accuracy));
 
         let stats = h_flex()
+            .items_stretch()
             .gap(px(12.0))
             .child(p.stat(
                 "Жылдамдық, WPM",
@@ -578,6 +578,7 @@ impl Trainer {
             );
 
         let stats = h_flex()
+            .items_stretch()
             .gap(px(12.0))
             .child(p.stat("WPM", format!("{:.0}", summary.wpm), None))
             .child(p.stat("Дәлдік", format!("{:.0}%", summary.accuracy), None))
