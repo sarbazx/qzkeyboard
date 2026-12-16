@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512" width="512" height="512">
+  <title>qzkeyboard</title>
+  <defs>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3d4044"/>
+      <stop offset="1" stop-color="#2c2e31"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f0c938"/>
+      <stop offset="1" stop-color="#d9a90c"/>
+    </linearGradient>
+    <!-- Qoshqar muiiz (ram's horn), the basic oyu motif: a stem that splits into two curls. -->
+    <g id="horn" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M0 12 V2 C0 -8 -8 -12 -15 -8 C-22 -4 -20 6 -13 6 C-8 6 -8 0 -12 0"/>
+      <path d="M0 2 C0 -8 8 -12 15 -8 C22 -4 20 6 13 6 C8 6 8 0 12 0"/>
+    </g>
+    <clipPath id="wall">
+      <rect x="152" y="306" width="208" height="90"/>
+    </clipPath>
+  </defs>
+
+  <!-- Keycap: body, then the raised top face. -->
+  <rect x="24" y="24" width="464" height="464" rx="96" fill="#1c1d1f"/>
+  <rect x="58" y="42" width="396" height="394" rx="74" fill="url(#face)"/>
+  <rect x="58" y="42" width="396" height="394" rx="74" fill="none" stroke="#ffffff" stroke-opacity="0.06" stroke-width="3"/>
+
+  <!-- Q legend. -->
+  <g fill="none" stroke="#d1d0c5" stroke-linecap="round">
+    <circle cx="124" cy="110" r="28" stroke-width="11"/>
+    <path d="M126 114 L156 144" stroke-width="11"/>
+  </g>
+
+  <!-- Corner oyu. -->
+  <g stroke="#e2b714" stroke-opacity="0.5">
+    <use xlink:href="#horn" transform="translate(388 110) scale(1.5)" stroke-width="3.5"/>
+  </g>
+
+  <!-- Yurt (kiyiz uy). -->
+  <g>
+    <!-- Kerege: lattice wall. -->
+    <rect x="152" y="306" width="208" height="90" fill="url(#gold)"/>
+    <g clip-path="url(#wall)" stroke="#2c2e31" stroke-opacity="0.35" stroke-width="3">
+      <path d="M120 306 L210 396 M152 306 L242 396 M184 306 L274 396 M216 306 L306 396 M248 306 L338 396 M280 306 L370 396 M312 306 L402 396 M344 306 L434 396 M88 306 L178 396"/>
+      <path d="M392 306 L302 396 M360 306 L270 396 M328 306 L238 396 M296 306 L206 396 M264 306 L174 396 M232 306 L142 396 M200 306 L110 396 M168 306 L78 396 M424 306 L334 396"/>
+    </g>
+
+    <!-- Dome with uyk poles. -->
+    <path d="M144 292 C172 230 210 196 232 188 L280 188 C302 196 340 230 368 292 Z" fill="url(#gold)"/>
+    <g stroke="#2c2e31" stroke-opacity="0.4" stroke-width="3" stroke-linecap="round">
+      <path d="M238 192 L176 288 M248 194 L218 288 M264 194 L294 288 M274 192 L336 288"/>
+    </g>
+
+    <!-- Shanyrak: the crown ring with its crossed bars. -->
+    <ellipse cx="256" cy="186" rx="28" ry="10" fill="#2c2e31" stroke="#e2b714" stroke-width="5"/>
+    <g stroke="#e2b714" stroke-width="3" fill="none">
+      <path d="M232 186 Q256 176 280 186"/>
+      <path d="M244 180 Q256 192 268 180"/>
+    </g>
+
+    <!-- Baskur: red ornamental band with a row of ram's horns. -->
+    <rect x="138" y="288" width="236" height="22" rx="4" fill="#ca4754"/>
+    <g stroke="#f0c938" stroke-width="3.6">
+      <use xlink:href="#horn" transform="translate(172 299) scale(0.55)"/>
+      <use xlink:href="#horn" transform="translate(214 299) scale(0.55)"/>
+      <use xlink:href="#horn" transform="translate(256 299) scale(0.55)"/>
+      <use xlink:href="#horn" transform="translate(298 299) scale(0.55)"/>
+      <use xlink:href="#horn" transform="translate(340 299) scale(0.55)"/>
+    </g>
+
+    <!-- Door with a horn above it. -->
+    <rect x="236" y="334" width="40" height="62" rx="3" fill="#2c2e31"/>
+    <use xlink:href="#horn" transform="translate(256 354) scale(0.6)" stroke="#e2b714" stroke-width="3.5"/>
+
+    <!-- Ground. -->
+    <rect x="128" y="394" width="256" height="8" rx="4" fill="#e2b714" fill-opacity="0.55"/>
+  </g>
+</svg>

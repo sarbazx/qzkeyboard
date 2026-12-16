@@ -3,12 +3,13 @@
 //! The on-screen keyboard keeps its own look (`virtual_keyboard.rs`).
 
 use std::collections::HashMap;
+use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px,
-    relative,
+    AnyElement, Context, Div, FontWeight, Hsla, Image, ImageFormat, InteractiveElement,
+    IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, div, img,
+    prelude::FluentBuilder as _, px, relative,
 };
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _,
@@ -32,6 +33,14 @@ use super::virtual_keyboard::{self, KeyboardProps};
 use crate::curriculum::lessons::{LESSONS, STAGES};
 use crate::engine::typing_state::Summary;
 use crate::keyboard::layout::{Script, fold_case};
+
+/// App logo: a Q keycap with a yurt and oyu ornaments (`assets/logo.svg`).
+static LOGO: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    Arc::new(Image::from_bytes(
+        ImageFormat::Svg,
+        include_bytes!("../../assets/logo.svg").to_vec(),
+    ))
+});
 
 /// Colours copied out of the theme so closures don't borrow `cx`.
 #[derive(Clone, Copy)]
@@ -215,36 +224,36 @@ impl Trainer {
             .collapsible(true)
             .collapsed(self.sidebar_collapsed)
             .header(
-                SidebarHeader::new().child(
-                    h_flex()
-                        .gap(px(10.0))
-                        .child(
-                            div()
-                                .size(px(32.0))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(theme.radius)
-                                .bg(theme.primary)
-                                .text_color(theme.primary_foreground)
-                                .font_weight(FontWeight::BOLD)
-                                .child("Қ"),
-                        )
-                        .when(!self.sidebar_collapsed, |el| {
-                            el.child(
-                                v_flex()
-                                    .child(
-                                        div().font_weight(FontWeight::SEMIBOLD).child("qzkeyboard"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(theme.muted_foreground)
-                                            .child("қазақша соқыр теру"),
-                                    ),
+                SidebarHeader::new()
+                    // Collapsed: 48 px rail minus its 8 px padding leaves exactly
+                    // the 32 px logo, so drop the header's own padding and centre.
+                    .when(self.sidebar_collapsed, |h| h.p_0().justify_center())
+                    .child(
+                        h_flex()
+                            .gap(px(10.0))
+                            .child(
+                                // The collapsed sidebar is too narrow for the full size.
+                                img(LOGO.clone())
+                                    .size(px(if self.sidebar_collapsed { 32.0 } else { 56.0 }))
+                                    .flex_none(),
                             )
-                        }),
-                ),
+                            .when(!self.sidebar_collapsed, |el| {
+                                el.child(
+                                    v_flex()
+                                        .child(
+                                            div()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child("qzkeyboard"),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(theme.muted_foreground)
+                                                .child("қазақша соқыр теру"),
+                                        ),
+                                )
+                            }),
+                    ),
             )
             .children(groups)
             .footer(SidebarFooter::new().when(!self.sidebar_collapsed, |el| {
