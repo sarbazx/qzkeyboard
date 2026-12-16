@@ -255,6 +255,11 @@ impl Trainer {
         self.profile.save();
     }
 
+    pub(super) fn set_hands(&mut self, on: bool) {
+        self.profile.settings.show_hands = on;
+        self.profile.save();
+    }
+
     pub(super) fn set_dark_theme(&mut self, dark: bool, window: &mut Window, cx: &mut App) {
         self.profile.settings.dark_theme = dark;
         self.profile.save();
@@ -287,6 +292,10 @@ impl Trainer {
                 }
                 "k" => {
                     self.set_keyboard(!self.profile.settings.show_keyboard);
+                    true
+                }
+                "h" => {
+                    self.set_hands(!self.profile.settings.show_hands);
                     true
                 }
                 "t" => {

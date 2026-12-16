@@ -27,6 +27,7 @@ use gpui_kit::component::{
 };
 
 use super::arena::{CONTENT_MAX_WIDTH, SIDEBAR_WIDTH, Screen, Trainer};
+use super::hands::{self, HandsProps};
 use super::virtual_keyboard::{self, KeyboardProps};
 use crate::curriculum::lessons::{LESSONS, STAGES};
 use crate::engine::typing_state::Summary;
@@ -355,6 +356,18 @@ impl Trainer {
                             })),
                     )
                     .child(
+                        Switch::new("sw-hands")
+                            .small()
+                            .label("Қолдар")
+                            .tooltip("Ctrl+H — саусақ көрсеткіші")
+                            .checked(s.show_hands)
+                            .on_click(cx.listener(|this, checked: &bool, window, cx| {
+                                this.set_hands(*checked);
+                                window.focus(&this.focus, cx);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
                         Button::new("theme-toggle")
                             .ghost()
                             .small()
@@ -466,12 +479,24 @@ impl Trainer {
                     compact: false,
                 }))
         });
+        let hands = self.profile.settings.show_hands.then(|| {
+            div()
+                .flex()
+                .justify_center()
+                .child(hands::render(HandsProps {
+                    script: self.script(),
+                    next: self.state.expected_char(),
+                    flash: self.flash.map(|(f, _)| f),
+                    heat: None,
+                }))
+        });
 
         v_flex()
             .gap(px(16.0))
             .child(stats)
             .child(lesson_card)
             .children(keyboard)
+            .children(hands)
             .into_any_element()
     }
 
@@ -607,6 +632,13 @@ impl Trainer {
             *heat.entry(fold_case(*ch, script)).or_default() += st.error_rate();
         }
         let problems = summary.problem_keys(8);
+        let finger_heat = hands::finger_heat(
+            summary
+                .key_stats
+                .iter()
+                .map(|(ch, st)| (*ch, st.hits, st.misses)),
+            script,
+        );
 
         let heatmap = p
             .card()
@@ -622,7 +654,24 @@ impl Trainer {
                 flash: None,
                 heat: Some(&heat),
                 compact: true,
-            }));
+            }))
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Саусақ қателері"),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_center()
+                    .child(hands::render(HandsProps {
+                        script,
+                        next: None,
+                        flash: None,
+                        heat: Some(finger_heat),
+                    })),
+            );
 
         let problem_list = p
             .card()

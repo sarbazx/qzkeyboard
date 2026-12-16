@@ -45,6 +45,7 @@ cargo fmt
   - Caret/line scroll are animated in render with exponential smoothing + `window.request_animation_frame()`; a 50 ms `cx.spawn` loop drives timed-test deadlines, live stats and key-flash expiry.
   - Manual wrapping in fixed-width cells (font advance of `м`) keeps caret math exact; column count depends on sidebar width (`SIDEBAR_WIDTH` / collapsed).
 - `ui/shell.rs` — the app shell from gpui-kit components (`Sidebar` lesson list, toolbar with `Switch`es, stat cards, `Progress`, `Tag`, `Button`, `StatusBar` + `Kbd`), all coloured from `cx.theme()`; light/dark via `Theme::change` (persisted as `settings.dark_theme`).
+- `ui/hands.rs` draws two stylised hands on a `canvas` with `PathBuilder` polygons (capsule fingers, mirrored for the right hand). It reuses `find_char` + `KeyDef::finger` to light the next finger and the Shift pinky; with `heat` set it shades fingers by error rate (results screen). Toggle: `settings.show_hands` / Ctrl+H.
 - `ui/virtual_keyboard.rs` is a stateless render function. With `heat` set it draws the error heatmap for the results screen.
 - `storage.rs` keeps a `Profile` (settings, per-lesson records, history, lifetime key misses) as JSON in `dirs::data_dir()/qzkeyboard/profile.json`. Writes go to a temp file and are then renamed, so a crash never leaves a half-written profile.
 
