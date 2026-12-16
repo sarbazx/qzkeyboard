@@ -1,4 +1,6 @@
-//! Monkeytype-style dark palette and typography.
+//! Palette of the on-screen keyboard (kept from the original design) and
+//! typing-area typography. The rest of the UI takes its colours from the
+//! GPUI Kit theme (`cx.theme()`).
 
 use gpui::{Hsla, Rgba, rgb, rgba};
 
@@ -9,7 +11,6 @@ pub const SUB_PANEL: u32 = 0x2c2e31;
 pub const UNTYPED: u32 = 0x646669;
 pub const TEXT: u32 = 0xd1d0c5;
 pub const ERROR: u32 = 0xca4754;
-pub const ERROR_EXTRA: u32 = 0x7e2a33;
 pub const ACCENT: u32 = 0xe2b714;
 pub const SUCCESS: u32 = 0x5c9e5c;
 
@@ -54,4 +55,3 @@ pub const FONT_SIZE: f32 = 28.0;
 pub const LINE_HEIGHT: f32 = 46.0;
 /// Visible lines in the typing arena.
 pub const VISIBLE_LINES: usize = 3;
-pub const ARENA_MAX_WIDTH: f32 = 1000.0;

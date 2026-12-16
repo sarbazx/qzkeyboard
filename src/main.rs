@@ -10,7 +10,7 @@ use gpui::{
     App, Bounds, KeyBinding, SharedString, TitlebarOptions, WindowBounds, WindowOptions, actions,
     prelude::*, px, size,
 };
-use gpui_platform::application;
+use gpui_kit::{application, assets::Assets, open_window};
 
 use ui::arena::Trainer;
 use ui::theme::FONT_CANDIDATES;
@@ -28,7 +28,9 @@ fn pick_font(cx: &App) -> SharedString {
 }
 
 fn main() {
-    application().run(|cx: &mut App| {
+    application().with_assets(Assets).run(|cx: &mut App| {
+        // GPUI Kit components, themes and the Root view (dialogs, notifications).
+        gpui_kit::init(cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([
             KeyBinding::new("cmd-q", Quit, None),
@@ -43,7 +45,7 @@ fn main() {
 
         let font_family = pick_font(cx);
         let bounds = Bounds::centered(None, size(px(1180.0), px(820.0)), cx);
-        cx.open_window(
+        open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
@@ -53,6 +55,7 @@ fn main() {
                 window_min_size: Some(size(px(760.0), px(600.0))),
                 ..Default::default()
             },
+            cx,
             |window, cx| cx.new(|cx| Trainer::new(font_family, window, cx)),
         )
         .detach_and_log_err(cx);

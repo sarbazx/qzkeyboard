@@ -1,59 +1,64 @@
-//! Root view: typing arena with smooth caret, live HUD, lesson selector,
-//! results screen, and both keyboard input paths (OS text input and the
-//! QWERTY→Kazakh emulator).
+//! Root view state and the typing area: smooth caret, line scrolling, and
+//! both keyboard input paths (OS text input and the QWERTY→Kazakh emulator).
+//! The surrounding app shell (sidebar, toolbar, cards, results, status bar)
+//! lives in `shell.rs`.
 
-use std::collections::HashMap;
 use std::ops::Range;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, Bounds, ClickEvent, Context, ElementInputHandler,
-    EntityInputHandler, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, Pixels, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    Task, UTF16Selection, Window, canvas, div, font, pulsating_between, px, relative,
+    Animation, AnimationExt, AnyElement, App, Bounds, Context, ElementInputHandler,
+    EntityInputHandler, FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement,
+    KeyDownEvent, ParentElement, Pixels, Render, SharedString, Styled, Task, UTF16Selection,
+    Window, canvas, div, font, pulsating_between, px,
 };
+use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode};
 
-use gpui::prelude::FluentBuilder;
-
-use super::theme::{
-    ACCENT, ARENA_MAX_WIDTH, BG, ERROR, ERROR_EXTRA, FONT_SIZE, LINE_HEIGHT, SUB_PANEL, SUCCESS,
-    TEXT, UNTYPED, VISIBLE_LINES, c, ca,
-};
-use super::virtual_keyboard::{self, Flash, KeyboardProps};
-use crate::curriculum::lessons::{self, LESSONS, STAGES, is_unlocked};
+use super::theme::{FONT_SIZE, LINE_HEIGHT, VISIBLE_LINES};
+use super::virtual_keyboard::Flash;
+use crate::curriculum::lessons::{self, LESSONS, is_unlocked};
 use crate::engine::typing_state::{CharState, InputOutcome, Summary, TypingState};
 use crate::keyboard::layout::{Script, find_char, fold_case, translate};
 use crate::storage::{HistoryEntry, Profile};
 
-const FLASH_DURATION: Duration = Duration::from_millis(160);
-const HUD_FADE_AFTER_INPUT: Duration = Duration::from_millis(1800);
+pub(super) const FLASH_DURATION: Duration = Duration::from_millis(160);
 /// Caret / scroll smoothing rate (1/s). Higher = snappier.
 const SMOOTHING: f32 = 28.0;
+pub(super) const SIDEBAR_WIDTH: f32 = 272.0;
+pub(super) const CONTENT_MAX_WIDTH: f32 = 980.0;
 
-enum Screen {
+pub(super) enum Screen {
     Typing,
     Results { summary: Box<Summary>, passed: bool },
-    Menu { selected: usize },
 }
 
 pub struct Trainer {
-    focus: FocusHandle,
-    profile: Profile,
-    font_family: SharedString,
-    lesson: usize,
-    state: TypingState,
-    source: Option<&'static str>,
-    screen: Screen,
+    pub(super) focus: FocusHandle,
+    pub(super) profile: Profile,
+    pub(super) font_family: SharedString,
+    pub(super) lesson: usize,
+    pub(super) state: TypingState,
+    pub(super) source: Option<&'static str>,
+    pub(super) screen: Screen,
+    pub(super) sidebar_collapsed: bool,
     tab_armed: bool,
-    flash: Option<(Flash, Instant)>,
+    pub(super) flash: Option<(Flash, Instant)>,
     // animation state, in (line, column) units
     caret_line: f32,
     caret_col: f32,
     scroll: f32,
     last_frame: Instant,
     snap_caret: bool,
-    menu_scroll: ScrollHandle,
     _ticker: Task<()>,
+}
+
+/// Theme colours used by the typing area, copied out of the global theme.
+#[derive(Clone, Copy)]
+struct Ink {
+    typed: Hsla,
+    untyped: Hsla,
+    error: Hsla,
+    caret: Hsla,
 }
 
 impl Trainer {
@@ -61,20 +66,20 @@ impl Trainer {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let profile = Profile::load();
+        apply_theme_mode(profile.settings.dark_theme, window, cx);
         let lesson = profile
             .last_lesson
             .as_deref()
             .and_then(lessons::lesson_index)
             .unwrap_or(0);
 
-        // 20 Hz heartbeat: timed-test deadlines, live HUD numbers, key flashes.
+        // 20 Hz heartbeat: timed-test deadlines, live stats, key flashes.
         let ticker = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(50))
                     .await;
-                let alive = this.update(cx, |this, cx| this.heartbeat(cx));
-                if alive.is_err() {
+                if this.update(cx, |this, cx| this.heartbeat(cx)).is_err() {
                     break;
                 }
             }
@@ -88,6 +93,7 @@ impl Trainer {
             state: TypingState::new(Vec::new(), None),
             source: None,
             screen: Screen::Typing,
+            sidebar_collapsed: false,
             tab_armed: false,
             flash: None,
             caret_line: 0.0,
@@ -95,22 +101,24 @@ impl Trainer {
             scroll: 0.0,
             last_frame: Instant::now(),
             snap_caret: true,
-            menu_scroll: ScrollHandle::new(),
             _ticker: ticker,
         };
         this.start_lesson(lesson);
         this
     }
 
-    fn script(&self) -> Script {
+    pub(super) fn script(&self) -> Script {
         self.profile.settings.script
     }
 
-    fn start_lesson(&mut self, index: usize) {
+    pub(super) fn is_lesson_unlocked(&self, index: usize) -> bool {
+        is_unlocked(index, |id| self.profile.is_passed(id))
+    }
+
+    pub(super) fn start_lesson(&mut self, index: usize) {
         let index = index.min(LESSONS.len() - 1);
         let lesson = &LESSONS[index];
-        let mut rng = rand::rng();
-        let text = lessons::generate(lesson, self.script(), &mut rng);
+        let text = lessons::generate(lesson, self.script(), &mut rand::rng());
         self.lesson = index;
         self.source = text.source;
         self.state = TypingState::new(
@@ -127,18 +135,22 @@ impl Trainer {
         }
     }
 
-    fn restart(&mut self) {
+    pub(super) fn restart(&mut self) {
         self.start_lesson(self.lesson);
     }
 
-    fn next_lesson(&mut self) {
+    pub(super) fn next_lesson(&mut self) {
         let next = (self.lesson + 1).min(LESSONS.len() - 1);
-        let target = if is_unlocked(next, |id| self.profile.is_passed(id)) {
+        let target = if self.is_lesson_unlocked(next) {
             next
         } else {
             self.lesson
         };
         self.start_lesson(target);
+    }
+
+    fn previous_lesson(&mut self) {
+        self.start_lesson(self.lesson.saturating_sub(1));
     }
 
     fn heartbeat(&mut self, cx: &mut Context<Self>) {
@@ -222,43 +234,36 @@ impl Trainer {
         self.tab_armed = false;
     }
 
-    fn open_menu(&mut self) {
-        self.screen = Screen::Menu {
-            selected: self.lesson,
-        };
-        self.menu_scroll
-            .scroll_to_item(self.menu_row_for(self.lesson));
-    }
-
-    /// Row index in the menu list (stage headers are rows too).
-    fn menu_row_for(&self, lesson: usize) -> usize {
-        lesson + LESSONS[lesson].stage as usize
-    }
-
-    fn toggle_script(&mut self) {
-        self.profile.settings.script = match self.script() {
-            Script::Cyrillic => Script::Latin,
-            Script::Latin => Script::Cyrillic,
-        };
+    pub(super) fn set_script(&mut self, script: Script) {
+        if self.script() == script {
+            return;
+        }
+        self.profile.settings.script = script;
         self.profile.save();
         if matches!(self.screen, Screen::Typing) {
             self.restart();
         }
     }
 
-    fn toggle_emulator(&mut self) {
-        self.profile.settings.emulator = !self.profile.settings.emulator;
+    pub(super) fn set_emulator(&mut self, on: bool) {
+        self.profile.settings.emulator = on;
         self.profile.save();
     }
 
-    fn toggle_keyboard(&mut self) {
-        self.profile.settings.show_keyboard = !self.profile.settings.show_keyboard;
+    pub(super) fn set_keyboard(&mut self, on: bool) {
+        self.profile.settings.show_keyboard = on;
         self.profile.save();
+    }
+
+    pub(super) fn set_dark_theme(&mut self, dark: bool, window: &mut Window, cx: &mut App) {
+        self.profile.settings.dark_theme = dark;
+        self.profile.save();
+        apply_theme_mode(dark, window, cx);
     }
 
     // ---- keyboard ------------------------------------------------------
 
-    fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ks = &event.keystroke;
         let key = ks.key.as_str();
         let m = ks.modifiers;
@@ -269,15 +274,36 @@ impl Trainer {
         if m.control {
             let handled = match key {
                 "l" => {
-                    self.toggle_script();
+                    let next = match self.script() {
+                        Script::Cyrillic => Script::Latin,
+                        Script::Latin => Script::Cyrillic,
+                    };
+                    self.set_script(next);
                     true
                 }
                 "e" => {
-                    self.toggle_emulator();
+                    self.set_emulator(!self.profile.settings.emulator);
                     true
                 }
                 "k" => {
-                    self.toggle_keyboard();
+                    self.set_keyboard(!self.profile.settings.show_keyboard);
+                    true
+                }
+                "t" => {
+                    let dark = !self.profile.settings.dark_theme;
+                    self.set_dark_theme(dark, window, cx);
+                    true
+                }
+                "b" => {
+                    self.sidebar_collapsed = !self.sidebar_collapsed;
+                    true
+                }
+                "n" => {
+                    self.next_lesson();
+                    true
+                }
+                "p" => {
+                    self.previous_lesson();
                     true
                 }
                 "backspace" | "w" => self.state.delete_word(),
@@ -290,38 +316,20 @@ impl Trainer {
             return;
         }
 
-        match &mut self.screen {
-            Screen::Menu { selected } => {
-                match key {
-                    "up" => *selected = selected.saturating_sub(1),
-                    "down" => *selected = (*selected + 1).min(LESSONS.len() - 1),
-                    "enter" => {
-                        let ix = *selected;
-                        if is_unlocked(ix, |id| self.profile.is_passed(id)) {
-                            self.start_lesson(ix);
-                        }
-                    }
-                    "escape" => self.screen = Screen::Typing,
-                    _ => {}
-                }
-                if let Screen::Menu { selected } = self.screen {
-                    self.menu_scroll.scroll_to_item(self.menu_row_for(selected));
-                }
-                cx.stop_propagation();
-            }
+        match &self.screen {
             Screen::Results { .. } => {
                 match key {
                     "tab" => self.tab_armed = true,
                     "enter" if self.tab_armed => self.restart(),
                     "enter" => self.next_lesson(),
-                    "escape" => self.open_menu(),
+                    "escape" => self.restart(),
                     _ => self.tab_armed = false,
                 }
                 cx.stop_propagation();
             }
             Screen::Typing => {
                 match key {
-                    "escape" => self.open_menu(),
+                    "escape" => self.restart(),
                     "tab" => self.tab_armed = true,
                     "enter" => {
                         if self.tab_armed {
@@ -356,7 +364,7 @@ impl Trainer {
         cx.notify();
     }
 
-    // ---- layout --------------------------------------------------------
+    // ---- typing area ---------------------------------------------------
 
     /// Greedy word wrap into lines of at most `cols` monospace cells.
     /// Returns, for each line, the word indices it contains.
@@ -375,16 +383,15 @@ impl Trainer {
         lines
     }
 
-    fn render_word(&self, index: usize, cell: f32, is_current: bool) -> AnyElement {
+    fn render_word(&self, index: usize, cell: f32, is_current: bool, ink: Ink) -> AnyElement {
         let erroneous = self.state.word_has_error(index);
         let mut word = div().flex().flex_row();
         for (ch, st) in self.state.word_states(index) {
             let color = match st {
-                CharState::Untyped => c(UNTYPED),
-                CharState::Correct => c(TEXT),
-                CharState::Corrected => c(TEXT),
-                CharState::Incorrect => c(ERROR),
-                CharState::Extra => c(ERROR_EXTRA),
+                CharState::Untyped => ink.untyped,
+                CharState::Correct | CharState::Corrected => ink.typed,
+                CharState::Incorrect => ink.error,
+                CharState::Extra => ink.error.opacity(0.55),
             };
             let mut glyph = div()
                 .w(px(cell))
@@ -394,12 +401,12 @@ impl Trainer {
                 .child(ch.to_string());
             if st == CharState::Corrected {
                 // subtle marker for characters that needed a correction
-                glyph = glyph.border_b_1().border_color(ca(ACCENT, 0.35));
+                glyph = glyph.border_b_1().border_color(ink.caret.opacity(0.4));
             }
             word = word.child(glyph);
         }
         if erroneous && !is_current {
-            word = word.border_b_2().border_color(ca(ERROR, 0.7));
+            word = word.border_b_2().border_color(ink.error.opacity(0.7));
         }
         div()
             .flex()
@@ -409,11 +416,19 @@ impl Trainer {
             .into_any_element()
     }
 
-    fn render_arena(
+    pub(super) fn render_typing_area(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        let ink = Ink {
+            typed: theme.foreground,
+            untyped: theme.muted_foreground.opacity(0.75),
+            error: theme.danger,
+            caret: theme.primary,
+        };
+
         let text_system = window.text_system();
         let font_id = text_system.resolve_font(&font(self.font_family.clone()));
         let cell = text_system
@@ -421,8 +436,15 @@ impl Trainer {
             .map(|s| f32::from(s.width))
             .unwrap_or(FONT_SIZE * 0.6)
             .max(FONT_SIZE * 0.5);
+        let sidebar = if self.sidebar_collapsed {
+            56.0
+        } else {
+            SIDEBAR_WIDTH
+        };
         let viewport = f32::from(window.viewport_size().width);
-        let width = (viewport - 80.0).clamp(300.0, ARENA_MAX_WIDTH);
+        // card padding + page padding
+        let width =
+            (viewport - sidebar - 2.0 * 32.0 - 2.0 * 28.0).clamp(300.0, CONTENT_MAX_WIDTH - 56.0);
         let cols = ((width / cell).floor() as usize).max(10);
 
         let lines = self.wrap(cols);
@@ -480,7 +502,7 @@ impl Trainer {
         for line in lines.iter().skip(first).take(VISIBLE_LINES + 1) {
             let mut row = div().h(px(LINE_HEIGHT)).flex().flex_row().items_center();
             for &w in line {
-                row = row.child(self.render_word(w, cell, w == cur_word));
+                row = row.child(self.render_word(w, cell, w == cur_word, ink));
             }
             text = text.child(row);
         }
@@ -497,7 +519,7 @@ impl Trainer {
             .w(px(3.0))
             .h(px(FONT_SIZE * 1.25))
             .rounded(px(2.0))
-            .bg(c(ACCENT));
+            .bg(ink.caret);
         let caret: AnyElement = if idle && !self.state.is_finished() {
             caret
                 .with_animation(
@@ -536,530 +558,15 @@ impl Trainer {
             .child(text)
             .child(caret)
     }
+}
 
-    // ---- sections ------------------------------------------------------
-
-    fn render_topbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let s = &self.profile.settings;
-        let toggle = |id: &'static str, label: String, on: bool| {
-            div()
-                .id(id)
-                .px(px(10.0))
-                .py(px(4.0))
-                .rounded(px(6.0))
-                .cursor_pointer()
-                .text_color(if on { c(ACCENT) } else { c(UNTYPED) })
-                .hover(|st| st.text_color(c(TEXT)).bg(c(SUB_PANEL)))
-                .child(label)
-        };
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .w_full()
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .gap(px(6.0))
-                    .child(div().text_size(px(26.0)).text_color(c(TEXT)).child("qz"))
-                    .child(
-                        div()
-                            .text_size(px(26.0))
-                            .text_color(c(ACCENT))
-                            .child("keyboard"),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(c(UNTYPED))
-                            .child("қазақша теру"),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap(px(4.0))
-                    .text_size(px(13.0))
-                    .child(
-                        toggle(
-                            "t-lessons",
-                            "☰ сабақтар".into(),
-                            matches!(self.screen, Screen::Menu { .. }),
-                        )
-                        .on_click(cx.listener(
-                            |this, _: &ClickEvent, window, cx| {
-                                if matches!(this.screen, Screen::Menu { .. }) {
-                                    this.screen = Screen::Typing;
-                                } else {
-                                    this.open_menu();
-                                }
-                                window.focus(&this.focus, cx);
-                                cx.notify();
-                            },
-                        )),
-                    )
-                    .child(
-                        toggle(
-                            "t-script",
-                            match s.script {
-                                Script::Cyrillic => "кирилл".into(),
-                                Script::Latin => "latyn".into(),
-                            },
-                            true,
-                        )
-                        .on_click(cx.listener(
-                            |this, _: &ClickEvent, window, cx| {
-                                this.toggle_script();
-                                window.focus(&this.focus, cx);
-                                cx.notify();
-                            },
-                        )),
-                    )
-                    .child(
-                        toggle(
-                            "t-emu",
-                            format!(
-                                "эмулятор {}",
-                                if s.emulator {
-                                    "қосулы"
-                                } else {
-                                    "өшірулі"
-                                }
-                            ),
-                            s.emulator,
-                        )
-                        .on_click(cx.listener(
-                            |this, _: &ClickEvent, window, cx| {
-                                this.toggle_emulator();
-                                window.focus(&this.focus, cx);
-                                cx.notify();
-                            },
-                        )),
-                    )
-                    .child(
-                        toggle("t-kb", "⌨ пернетақта".into(), s.show_keyboard).on_click(
-                            cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.toggle_keyboard();
-                                window.focus(&this.focus, cx);
-                                cx.notify();
-                            }),
-                        ),
-                    ),
-            )
-    }
-
-    fn render_hud(&self) -> impl IntoElement + use<> {
-        let now = Instant::now();
-        let lesson = &LESSONS[self.lesson];
-        let typing_actively = self
-            .state
-            .last_input()
-            .is_some_and(|t| now - t < HUD_FADE_AFTER_INPUT)
-            && !self.state.is_finished();
-
-        let primary = if let Some(rem) = self.state.remaining(now) {
-            format!("{}", rem.as_secs_f32().ceil() as u32)
-        } else {
-            format!(
-                "{}/{}",
-                self.state.current_word().min(self.state.word_count()),
-                self.state.word_count()
-            )
-        };
-        let stat = |label: &'static str, value: String| {
-            div()
-                .flex()
-                .items_baseline()
-                .gap(px(5.0))
-                .child(
-                    div()
-                        .text_size(px(11.0))
-                        .text_color(c(UNTYPED))
-                        .child(label),
-                )
-                .child(div().text_size(px(20.0)).text_color(c(ACCENT)).child(value))
-        };
-
-        div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .opacity(if typing_actively { 0.35 } else { 1.0 })
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .items_baseline()
-                            .gap(px(10.0))
-                            .child(
-                                div()
-                                    .text_color(c(UNTYPED))
-                                    .text_size(px(13.0))
-                                    .child(lesson.id),
-                            )
-                            .child(
-                                div()
-                                    .text_color(c(TEXT))
-                                    .text_size(px(16.0))
-                                    .child(lesson.title),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(22.0))
-                            .child(stat("", primary))
-                            .child(stat("wpm", format!("{:.0}", self.state.wpm(now))))
-                            .child(stat("дәлдік", format!("{:.0}%", self.state.accuracy()))),
-                    ),
-            )
-            .child(
-                div()
-                    .h(px(3.0))
-                    .w_full()
-                    .rounded(px(2.0))
-                    .bg(c(SUB_PANEL))
-                    .child(
-                        div()
-                            .h_full()
-                            .w(relative(self.state.progress(now)))
-                            .rounded(px(2.0))
-                            .bg(c(ACCENT)),
-                    ),
-            )
-            .when_some(Some(lesson.hint).filter(|h| !h.is_empty()), |el, hint| {
-                el.child(div().text_size(px(13.0)).text_color(c(UNTYPED)).child(hint))
-            })
-    }
-
-    fn render_results(
-        &self,
-        summary: &Summary,
-        passed: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let lesson = &LESSONS[self.lesson];
-        let big = |label: &'static str, value: String| {
-            div()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .text_size(px(20.0))
-                        .text_color(c(UNTYPED))
-                        .child(label),
-                )
-                .child(
-                    div()
-                        .text_size(px(56.0))
-                        .line_height(px(60.0))
-                        .text_color(c(ACCENT))
-                        .child(value),
-                )
-        };
-        let small = |label: &'static str, value: String| {
-            div()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(c(UNTYPED))
-                        .child(label),
-                )
-                .child(div().text_size(px(22.0)).text_color(c(ACCENT)).child(value))
-        };
-
-        // per-second raw WPM bars
-        let max = summary.wpm_history.iter().cloned().fold(1.0_f32, f32::max);
-        let graph = div()
-            .flex()
-            .items_end()
-            .gap(px(2.0))
-            .h(px(80.0))
-            .flex_1()
-            .children(summary.wpm_history.iter().map(|w| {
-                div()
-                    .flex_1()
-                    .max_w(px(18.0))
-                    .h(relative((w / max).max(0.02)))
-                    .rounded_t(px(2.0))
-                    .bg(ca(ACCENT, 0.55))
-            }));
-
-        let script = self.script();
-        let mut heat: HashMap<char, f32> = HashMap::new();
-        for (ch, st) in &summary.key_stats {
-            *heat.entry(fold_case(*ch, script)).or_default() += st.error_rate();
-        }
-        let problems = summary.problem_keys(8);
-
-        let verdict = if lesson.is_free_practice() {
-            div()
-        } else if passed {
-            div().text_color(c(SUCCESS)).child(format!(
-                "✓ сабақ өтті — келесі сабақ ашылды (мақсат: {:.0} wpm, {:.0}%)",
-                lesson.goal_wpm, lesson.goal_accuracy
-            ))
-        } else {
-            div().text_color(c(ERROR)).child(format!(
-                "мақсатқа жетпеді: {:.0} wpm және {:.0}% дәлдік қажет",
-                lesson.goal_wpm, lesson.goal_accuracy
-            ))
-        };
-
-        let button = |id: &'static str, label: &'static str| {
-            div()
-                .id(id)
-                .px(px(14.0))
-                .py(px(8.0))
-                .rounded(px(6.0))
-                .bg(c(SUB_PANEL))
-                .text_color(c(TEXT))
-                .cursor_pointer()
-                .hover(|s| s.bg(c(ACCENT)).text_color(c(BG)))
-                .child(label)
-        };
-
-        div()
-            .w_full()
-            .max_w(px(ARENA_MAX_WIDTH))
-            .flex()
-            .flex_col()
-            .gap(px(24.0))
-            .child(
-                div()
-                    .flex()
-                    .gap(px(40.0))
-                    .items_end()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(8.0))
-                            .child(big("wpm", format!("{:.0}", summary.wpm)))
-                            .child(big("дәлдік", format!("{:.0}%", summary.accuracy))),
-                    )
-                    .child(graph),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap(px(40.0))
-                    .child(small("сабақ", format!("{} {}", lesson.id, lesson.title)))
-                    .child(small("raw", format!("{:.0}", summary.raw_wpm)))
-                    .child(small("тұрақтылық", format!("{:.0}%", summary.consistency)))
-                    .child(small("уақыт", format!("{:.1}с", summary.seconds)))
-                    .child(small(
-                        "таңбалар",
-                        format!(
-                            "{}/{}/{}/{}",
-                            summary.correct_chars,
-                            summary.incorrect_chars,
-                            summary.extra_chars,
-                            summary.missed_chars
-                        ),
-                    )),
-            )
-            .when_some(self.source, |el, src| {
-                el.child(
-                    div()
-                        .text_color(c(UNTYPED))
-                        .text_size(px(13.0))
-                        .child(format!("— {src}")),
-                )
-            })
-            .child(div().text_size(px(15.0)).child(verdict))
-            .child(
-                div()
-                    .flex()
-                    .gap(px(28.0))
-                    .items_start()
-                    .child(virtual_keyboard::render(KeyboardProps {
-                        script,
-                        next: None,
-                        flash: None,
-                        heat: Some(&heat),
-                        compact: true,
-                    }))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(6.0))
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(c(UNTYPED))
-                                    .child("қиын пернелер"),
-                            )
-                            .children(problems.iter().map(|(ch, st)| {
-                                div()
-                                    .flex()
-                                    .gap(px(10.0))
-                                    .font_family(self.font_family.clone())
-                                    .child(
-                                        div()
-                                            .w(px(28.0))
-                                            .text_color(c(ERROR))
-                                            .text_size(px(20.0))
-                                            .child(if *ch == ' ' {
-                                                "␣".to_string()
-                                            } else {
-                                                ch.to_string()
-                                            }),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_color(c(UNTYPED))
-                                            .text_size(px(13.0))
-                                            .child(format!("{} қате / {}", st.misses, st.hits)),
-                                    )
-                            }))
-                            .when(problems.is_empty(), |el| {
-                                el.child(div().text_color(c(SUCCESS)).child("қате жоқ ✓"))
-                            }),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap(px(10.0))
-                    .text_size(px(14.0))
-                    .child(button("r-next", "келесі сабақ  ⏎").on_click(cx.listener(
-                        |this, _: &ClickEvent, window, cx| {
-                            this.next_lesson();
-                            window.focus(&this.focus, cx);
-                            cx.notify();
-                        },
-                    )))
-                    .child(button("r-again", "қайталау  ⇥ + ⏎").on_click(cx.listener(
-                        |this, _: &ClickEvent, window, cx| {
-                            this.restart();
-                            window.focus(&this.focus, cx);
-                            cx.notify();
-                        },
-                    )))
-                    .child(button("r-menu", "сабақтар  esc").on_click(cx.listener(
-                        |this, _: &ClickEvent, window, cx| {
-                            this.open_menu();
-                            window.focus(&this.focus, cx);
-                            cx.notify();
-                        },
-                    ))),
-            )
-            .into_any_element()
-    }
-
-    fn render_menu(&self, selected: usize, cx: &mut Context<Self>) -> AnyElement {
-        let mut rows: Vec<AnyElement> = Vec::new();
-        for stage in &STAGES {
-            rows.push(
-                div()
-                    .pt(px(14.0))
-                    .pb(px(4.0))
-                    .text_size(px(12.0))
-                    .text_color(c(ACCENT))
-                    .child(format!("{}-кезең · {}", stage.number, stage.title))
-                    .into_any_element(),
-            );
-            for (ix, lesson) in LESSONS
-                .iter()
-                .enumerate()
-                .filter(|(_, l)| l.stage == stage.number)
-            {
-                let unlocked = is_unlocked(ix, |id| self.profile.is_passed(id));
-                let record = self.profile.lessons.get(lesson.id);
-                let status = match record {
-                    Some(r) if r.passed && !lesson.is_free_practice() => {
-                        format!("✓ {:.0} wpm · {:.0}%", r.best_wpm, r.best_accuracy)
-                    }
-                    Some(r) => format!("{:.0} wpm · {:.0}%", r.best_wpm, r.best_accuracy),
-                    None if unlocked => String::new(),
-                    None => "🔒".to_string(),
-                };
-                let is_sel = ix == selected;
-                rows.push(
-                    div()
-                        .id(("lesson", ix))
-                        .flex()
-                        .justify_between()
-                        .px(px(12.0))
-                        .py(px(6.0))
-                        .rounded(px(6.0))
-                        .when(is_sel, |el| el.bg(c(SUB_PANEL)))
-                        .when(unlocked, |el| {
-                            el.cursor_pointer().hover(|s| s.bg(c(SUB_PANEL)))
-                        })
-                        .text_color(if !unlocked {
-                            c(UNTYPED)
-                        } else if ix == self.lesson {
-                            c(ACCENT)
-                        } else {
-                            c(TEXT)
-                        })
-                        .child(
-                            div()
-                                .flex()
-                                .gap(px(12.0))
-                                .child(div().w(px(32.0)).text_color(c(UNTYPED)).child(lesson.id))
-                                .child(lesson.title),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.0))
-                                .text_color(c(UNTYPED))
-                                .child(status),
-                        )
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            if is_unlocked(ix, |id| this.profile.is_passed(id)) {
-                                this.start_lesson(ix);
-                            }
-                            window.focus(&this.focus, cx);
-                            cx.notify();
-                        }))
-                        .into_any_element(),
-                );
-            }
-        }
-
-        div()
-            .id("lesson-menu")
-            .w_full()
-            .max_w(px(720.0))
-            .h_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.menu_scroll)
-            .flex()
-            .flex_col()
-            .text_size(px(15.0))
-            .children(rows)
-            .into_any_element()
-    }
-
-    fn render_footer(&self) -> impl IntoElement + use<> {
-        let s = &self.profile.settings;
-        let note = if s.emulator {
-            "эмулятор: жүйе пернетақтасы QWERTY болса да, қазақ пернетақтасымен теріңіз"
-        } else {
-            "эмулятор өшірулі: жүйеде «Қазақша» енгізу көзін таңдаңыз"
-        };
-        div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(4.0))
-            .text_size(px(11.0))
-            .text_color(c(UNTYPED))
-            .child(note)
-            .child("tab + enter — қайта бастау · esc — сабақтар · ctrl+l — әліпби · ctrl+e — эмулятор · ctrl+k — пернетақта")
-    }
+pub(super) fn apply_theme_mode(dark: bool, window: &mut Window, cx: &mut App) {
+    let mode = if dark {
+        ThemeMode::Dark
+    } else {
+        ThemeMode::Light
+    };
+    Theme::change(mode, Some(window), cx);
 }
 
 impl Focusable for Trainer {
@@ -1070,73 +577,18 @@ impl Focusable for Trainer {
 
 impl Render for Trainer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let now = Instant::now();
         if let Some((_, at)) = self.flash
-            && now - at > FLASH_DURATION
+            && Instant::now() - at > FLASH_DURATION
         {
             self.flash = None;
         }
-
-        let body: AnyElement = match &self.screen {
-            Screen::Typing => {
-                let arena = self.render_arena(window, cx);
-                let keyboard = self.profile.settings.show_keyboard.then(|| {
-                    virtual_keyboard::render(KeyboardProps {
-                        script: self.script(),
-                        next: self.state.expected_char(),
-                        flash: self.flash.map(|(f, _)| f),
-                        heat: None,
-                        compact: false,
-                    })
-                });
-                div()
-                    .w_full()
-                    .max_w(px(ARENA_MAX_WIDTH))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(28.0))
-                    .child(self.render_hud())
-                    .child(arena)
-                    .children(keyboard)
-                    .into_any_element()
-            }
-            Screen::Results { summary, passed } => self.render_results(summary, *passed, cx),
-            Screen::Menu { selected } => self.render_menu(*selected, cx),
-        };
-
+        let shell = self.render_shell(window, cx);
         div()
             .key_context("Trainer")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
             .size_full()
-            .bg(c(BG))
-            .text_color(c(TEXT))
-            .font_family(self.font_family.clone())
-            .flex()
-            .flex_col()
-            .items_center()
-            .px(px(40.0))
-            .py(px(24.0))
-            .gap(px(20.0))
-            .child(
-                div()
-                    .w_full()
-                    .max_w(px(ARENA_MAX_WIDTH))
-                    .child(self.render_topbar(cx)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .w_full()
-                    .min_h(px(0.0))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .child(body),
-            )
-            .child(self.render_footer())
+            .child(shell)
     }
 }
 

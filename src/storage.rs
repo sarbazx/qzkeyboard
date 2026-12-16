@@ -17,6 +17,7 @@ pub struct Settings {
     /// Translate physical QWERTY keys to the Kazakh layout in-app.
     pub emulator: bool,
     pub show_keyboard: bool,
+    pub dark_theme: bool,
 }
 
 impl Default for Settings {
@@ -25,6 +26,7 @@ impl Default for Settings {
             script: Script::Cyrillic,
             emulator: true,
             show_keyboard: true,
+            dark_theme: true,
         }
     }
 }

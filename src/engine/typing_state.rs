@@ -200,7 +200,7 @@ impl TypingState {
     }
 
     /// Per-char states of word `index`, with the glyph to display. Incorrect
-    /// characters show the *expected* glyph (Monkeytype style); extras show
+    /// characters show the *expected* glyph; extras show
     /// what was typed.
     pub fn word_states(&self, index: usize) -> Vec<(char, CharState)> {
         let target = &self.words[index];
@@ -282,7 +282,7 @@ impl TypingState {
     }
 
     /// Delete one character. At the start of a word, step back into the
-    /// previous word only if it contains a mistake (Monkeytype rule).
+    /// previous word only if it contains a mistake.
     pub fn backspace(&mut self) -> bool {
         if self.is_finished() {
             return false;
@@ -420,7 +420,7 @@ impl TypingState {
             .collect()
     }
 
-    /// Monkeytype-style consistency: 100·(1 − tanh-ish(cv)) over per-second raw WPM.
+    /// Consistency: 100·(1 − tanh-ish(cv)) over per-second raw WPM.
     pub fn consistency(&self) -> f32 {
         consistency(&self.wpm_history())
     }
@@ -457,7 +457,7 @@ impl TypingState {
     }
 }
 
-/// Kogasa consistency formula used by Monkeytype.
+/// Kogasa consistency formula.
 pub fn consistency(samples: &[f32]) -> f32 {
     if samples.len() < 2 {
         return 100.0;
