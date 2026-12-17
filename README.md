@@ -9,6 +9,8 @@
   <a href="https://www.gpui.rs">GPUI</a> and <a href="https://gpui-kit.com">gpui-kit</a>.
 </p>
 
+<p align="center"><b>English</b> · <a href="README.kk.md">Қазақша</a></p>
+
 qzkeyboard teaches blind typing on the Kazakh layout, including the nine letters
 that live on the number row: **Ә І Ң Ғ Ү Ұ Қ Ө Һ**. A 28-lesson course goes from the
 home row to real Kazakh text, while an on-screen keyboard and a pair of hands show
