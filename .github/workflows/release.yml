@@ -1,0 +1,95 @@
+name: Release
+
+# Push a tag like v1.0.0 to build macOS and Windows packages and publish
+# them as a GitHub release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to (re)build, e.g. v1.0.0"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Build universal binary
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+          lipo -create -output qzkeyboard-universal \
+            target/aarch64-apple-darwin/release/qzkeyboard \
+            target/x86_64-apple-darwin/release/qzkeyboard
+      - name: Bundle .app and zip
+        run: |
+          BIN=qzkeyboard-universal scripts/bundle-macos.sh
+          # Ad-hoc signature so Apple Silicon runs it after the Gatekeeper prompt.
+          codesign --force --deep --sign - target/release/bundle/qzkeyboard.app
+          ditto -c -k --keepParent target/release/bundle/qzkeyboard.app \
+            "qzkeyboard-${TAG}-macos-universal.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: qzkeyboard-*-macos-universal.zip
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release
+      - name: Zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/qzkeyboard.exe dist/
+          Copy-Item README.md, README.kk.md dist/
+          Compress-Archive -Path dist/* -DestinationPath "qzkeyboard-$env:TAG-windows-x64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: qzkeyboard-*-windows-x64.zip
+
+  release:
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=.github/release-notes/${TAG}.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          elif [ -f "$notes" ]; then
+            gh release create "$TAG" dist/* --title "qzkeyboard ${TAG#v}" --notes-file "$notes"
+          else
+            gh release create "$TAG" dist/* --title "qzkeyboard ${TAG#v}" --generate-notes
+          fi

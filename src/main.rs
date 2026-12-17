@@ -1,5 +1,8 @@
 //! qzkeyboard — Kazakh touch-typing trainer (GPUI).
 
+// No console window behind the app on Windows release builds.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod curriculum;
 mod engine;
 mod keyboard;

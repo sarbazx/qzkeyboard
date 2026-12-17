@@ -5,12 +5,16 @@ set -eu
 cd "$(dirname "$0")/.."
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-cargo build --release
+# BIN: an already-built binary (CI passes a universal one); default builds it.
+if [ -z "${BIN:-}" ]; then
+    cargo build --release
+    BIN=target/release/qzkeyboard
+fi
 
 app=target/release/bundle/qzkeyboard.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp target/release/qzkeyboard "$app/Contents/MacOS/qzkeyboard"
+cp "$BIN" "$app/Contents/MacOS/qzkeyboard"
 cp assets/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 
 cat > "$app/Contents/Info.plist" <<PLIST
