@@ -27,10 +27,32 @@ fn pick_font(cx: &App) -> SharedString {
         .unwrap_or_else(|| SharedString::from("monospace"))
 }
 
+/// Show the logo in the Dock. A `.app` bundle gets it from `AppIcon.icns`
+/// (see `scripts/bundle-macos.sh`); this also covers a bare `cargo run` binary.
+#[cfg(target_os = "macos")]
+fn set_dock_icon() {
+    use objc2::{AllocAnyThread as _, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let data = NSData::with_bytes(include_bytes!("../assets/icon.png"));
+    if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
+        // SAFETY: called on the main thread with a valid image.
+        unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&image)) };
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_dock_icon() {}
+
 fn main() {
     application().with_assets(Assets).run(|cx: &mut App| {
         // GPUI Kit components, themes and the Root view (dialogs, notifications).
         gpui_kit::init(cx);
+        set_dock_icon();
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([
             KeyBinding::new("cmd-q", Quit, None),

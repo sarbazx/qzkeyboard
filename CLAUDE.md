@@ -14,7 +14,11 @@ cargo test plural              # single test by name substring
 cargo test engine::            # one module's tests
 cargo clippy --all-targets -- -D warnings
 cargo fmt
+scripts/bundle-macos.sh        # release build → target/release/bundle/qzkeyboard.app
+scripts/make-icon.sh           # regenerate assets/icon.png + AppIcon.icns after editing assets/logo.svg
 ```
+
+`assets/logo.svg` is the source logo (sidebar header). `make-icon.sh` renders it through Quick Look rather than ImageMagick, whose built-in SVG renderer drops clip paths. `main.rs` sets `assets/icon.png` as the Dock icon at runtime, so a bare `cargo run` shows it too.
 
 ## Dependency gotchas
 
