@@ -299,7 +299,9 @@ impl Trainer {
             .child(
                 h_flex()
                     .gap(px(10.0))
+                    .flex_1()
                     .min_w(px(0.0))
+                    .overflow_hidden()
                     .child(
                         SidebarToggleButton::new()
                             .collapsed(self.sidebar_collapsed)
@@ -312,16 +314,21 @@ impl Trainer {
                     .child(
                         Tag::secondary()
                             .small()
+                            .flex_none()
                             .child(format!("{}-кезең · {stage}", lesson.stage)),
                     )
                     .child(
+                        // Truncate rather than run under the switches in narrow windows.
                         div()
+                            .min_w(px(0.0))
+                            .truncate()
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(format!("{} {}", lesson.id, lesson.title)),
                     ),
             )
             .child(
                 h_flex()
+                    .flex_none()
                     .gap(px(18.0))
                     .child(
                         Switch::new("sw-latin")
@@ -638,17 +645,20 @@ impl Trainer {
 
         let script = self.script();
         let mut heat: HashMap<char, f32> = HashMap::new();
-        for (ch, st) in &summary.key_stats {
-            *heat.entry(fold_case(*ch, script)).or_default() += st.error_rate();
-        }
-        let problems = summary.problem_keys(8);
-        let finger_heat = hands::finger_heat(
+        // Space counts as a miss when it submits a wrong word; that error is
+        // already on the letter, so keep the space bar and thumbs out of the heat.
+        let letters = || {
             summary
                 .key_stats
                 .iter()
-                .map(|(ch, st)| (*ch, st.hits, st.misses)),
-            script,
-        );
+                .filter(|(ch, _)| !ch.is_whitespace())
+        };
+        for (ch, st) in letters() {
+            *heat.entry(fold_case(*ch, script)).or_default() += st.error_rate();
+        }
+        let problems = summary.problem_keys(8);
+        let finger_heat =
+            hands::finger_heat(letters().map(|(ch, st)| (*ch, st.hits, st.misses)), script);
 
         let heatmap = p
             .card()
@@ -686,6 +696,7 @@ impl Trainer {
         let problem_list = p
             .card()
             .flex_1()
+            .min_w(px(240.0))
             .child(
                 div()
                     .text_sm()
@@ -748,7 +759,9 @@ impl Trainer {
             .child(stats)
             .child(chart)
             .child(
+                // Narrow windows: the hard-keys card wraps under the heatmap.
                 h_flex()
+                    .flex_wrap()
                     .gap(px(12.0))
                     .items_start()
                     .child(heatmap)

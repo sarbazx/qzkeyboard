@@ -152,7 +152,7 @@ pub fn render(props: KeyboardProps) -> impl IntoElement {
         .gap(px(GAP))
         .p(px(12.0))
         .rounded(px(10.0))
-        .bg(ca(0x000000, 0.12))
+        .bg(c(theme::KEYBOARD_PANEL))
         .font_weight(FontWeight::MEDIUM)
         .children(rows);
 

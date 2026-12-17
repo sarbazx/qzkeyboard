@@ -13,6 +13,8 @@ pub const TEXT: u32 = 0xd1d0c5;
 pub const ERROR: u32 = 0xca4754;
 pub const ACCENT: u32 = 0xe2b714;
 pub const SUCCESS: u32 = 0x5c9e5c;
+/// Fixed dark panel behind the keyboard, so it looks the same in light and dark themes.
+pub const KEYBOARD_PANEL: u32 = 0x141414;
 
 pub fn c(hex: u32) -> Rgba {
     rgb(hex)
