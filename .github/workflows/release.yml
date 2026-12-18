@@ -22,7 +22,7 @@ jobs:
   macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
       - uses: dtolnay/rust-toolchain@stable
@@ -43,7 +43,7 @@ jobs:
           codesign --force --deep --sign - target/release/bundle/qzkeyboard.app
           ditto -c -k --keepParent target/release/bundle/qzkeyboard.app \
             "qzkeyboard-${TAG}-macos-universal.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos
           path: qzkeyboard-*-macos-universal.zip
@@ -51,7 +51,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
       - uses: dtolnay/rust-toolchain@stable
@@ -65,7 +65,7 @@ jobs:
           Copy-Item target/release/qzkeyboard.exe dist/
           Copy-Item README.md, README.kk.md dist/
           Compress-Archive -Path dist/* -DestinationPath "qzkeyboard-$env:TAG-windows-x64.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: qzkeyboard-*-windows-x64.zip
@@ -74,10 +74,10 @@ jobs:
     needs: [macos, windows]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
