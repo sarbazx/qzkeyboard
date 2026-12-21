@@ -159,7 +159,7 @@ impl Trainer {
                                     ),
                             ),
                     )
-                    .child(self.render_status_bar(p)),
+                    .child(self.render_status_bar(cx, p)),
             )
             .into_any_element()
     }
@@ -382,16 +382,6 @@ impl Trainer {
                                 window.focus(&this.focus, cx);
                                 cx.notify();
                             })),
-                    )
-                    .child(
-                        Button::new("open-onboarding")
-                            .ghost()
-                            .small()
-                            .icon(IconName::Info)
-                            .tooltip("Бағдарламамен танысу")
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.open_onboarding(window, cx)),
-                            ),
                     )
                     .child(
                         Button::new("theme-toggle")
@@ -783,7 +773,7 @@ impl Trainer {
 
     // ---- status bar ----------------------------------------------------
 
-    fn render_status_bar(&self, p: Palette) -> impl IntoElement + use<> {
+    fn render_status_bar(&self, cx: &mut Context<Self>, p: Palette) -> impl IntoElement + use<> {
         let hint = |keys: &'static [&'static str], label: &'static str| {
             h_flex()
                 .gap(px(4.0))
@@ -811,7 +801,17 @@ impl Trainer {
                         Script::Latin => "latyn",
                     })
                     .child("·")
-                    .child(self.font_family.clone()),
+                    .child(self.font_family.clone())
+                    .child(
+                        Button::new("open-onboarding")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::Info)
+                            .tooltip("Бағдарламамен танысу")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_onboarding(window, cx);
+                            })),
+                    ),
             )
     }
 }

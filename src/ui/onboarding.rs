@@ -405,9 +405,17 @@ impl Trainer {
             .child(self.input_sink(cx))
             .child(heading(
                 "Саусақтарды орналастырыңыз",
-                "Сұқ саусақтар А мен О пернелерінде тұрады (QWERTY-де F мен J): \
-                 оларда кішкентай бұдыр бар."
-                    .to_string(),
+                match script {
+                    Script::Cyrillic => {
+                        "Сұқ саусақтар А мен О пернелерінде тұрады (QWERTY-де F мен J): \
+                         оларда кішкентай бұдыр бар."
+                    }
+                    Script::Latin => {
+                        "Сұқ саусақтар F мен J пернелерінде тұрады: \
+                         оларда кішкентай бұдыр бар."
+                    }
+                }
+                .to_string(),
                 p,
             ))
             .child(letters)
@@ -504,7 +512,7 @@ fn choice(
         .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
         .child(div().text_sm().text_color(p.muted_foreground).child(text))
         .when(recommended, |el| {
-            el.child(h_flex().child(Tag::secondary().small().child("ұсынылады")))
+            el.child(h_flex().child(Tag::primary().small().child("ұсынылады")))
         })
 }
 
