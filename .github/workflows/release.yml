@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to (re)build, e.g. v1.0.0"
+        description: "Tag to (re)build and publish, e.g. v1.0.0, or a branch to only test the build"
         required: true
 
 permissions:
@@ -58,20 +58,52 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --release
-      - name: Zip
+      - name: Check that the exe does not need the VC++ Redistributable
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/release/qzkeyboard.exe dist/
-          Copy-Item README.md, README.kk.md dist/
-          Compress-Archive -Path dist/* -DestinationPath "qzkeyboard-$env:TAG-windows-x64.zip"
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
+          if (-not $dumpbin) { throw "dumpbin.exe not found" }
+          $deps = & $dumpbin.FullName /nologo /dependents target/release/qzkeyboard.exe
+          if ($LASTEXITCODE -ne 0) { throw "dumpbin failed" }
+          $deps
+          if ($deps -match '(?i)(vcruntime|msvcp|concrt)\d+.*\.dll') {
+            throw "qzkeyboard.exe links the MSVC runtime dynamically"
+          }
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --version=6.7.1 --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw "could not install Inno Setup" }
+          }
+          $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "(.+?)"').Groups[1].Value
+          & $iscc "/DAppVersion=$version" "/DOutputName=qzkeyboard-$env:TAG-windows-x64-setup" installer\windows.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+      - name: Test silent install and uninstall
+        shell: pwsh
+        run: |
+          $setup = (Get-Item dist/*-setup.exe).FullName
+          $p = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exited with $($p.ExitCode)" }
+          $app = "$env:ProgramFiles\qzkeyboard"
+          $link = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\qzkeyboard.lnk"
+          foreach ($f in "$app\qzkeyboard.exe", "$app\unins000.exe", $link) {
+            if (-not (Test-Path $f)) { throw "missing after install: $f" }
+          }
+          $p = Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "uninstaller exited with $($p.ExitCode)" }
+          if (Test-Path "$app\qzkeyboard.exe") { throw "exe left behind after uninstall" }
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: qzkeyboard-*-windows-x64.zip
+          path: dist/*-setup.exe
 
   release:
     needs: [macos, windows]
+    # A manual run on a branch only builds; nothing is published.
+    if: startsWith(github.event.inputs.tag || github.ref_name, 'v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
