@@ -35,7 +35,7 @@ use crate::engine::typing_state::Summary;
 use crate::keyboard::layout::{Script, fold_case};
 
 /// App logo: a Q keycap with a yurt and oyu ornaments (`assets/logo.svg`).
-static LOGO: LazyLock<Arc<Image>> = LazyLock::new(|| {
+pub(super) static LOGO: LazyLock<Arc<Image>> = LazyLock::new(|| {
     Arc::new(Image::from_bytes(
         ImageFormat::Svg,
         include_bytes!("../../assets/logo.svg").to_vec(),
@@ -44,16 +44,16 @@ static LOGO: LazyLock<Arc<Image>> = LazyLock::new(|| {
 
 /// Colours copied out of the theme so closures don't borrow `cx`.
 #[derive(Clone, Copy)]
-struct Palette {
-    background: Hsla,
-    foreground: Hsla,
-    muted: Hsla,
-    muted_foreground: Hsla,
-    border: Hsla,
-    success: Hsla,
-    danger: Hsla,
-    chart: Hsla,
-    radius: gpui::Pixels,
+pub(super) struct Palette {
+    pub(super) background: Hsla,
+    pub(super) foreground: Hsla,
+    pub(super) muted: Hsla,
+    pub(super) muted_foreground: Hsla,
+    pub(super) border: Hsla,
+    pub(super) success: Hsla,
+    pub(super) danger: Hsla,
+    pub(super) chart: Hsla,
+    pub(super) radius: gpui::Pixels,
 }
 
 impl Palette {
@@ -73,7 +73,7 @@ impl Palette {
     }
 
     /// Bordered surface used for every card in the content area.
-    fn card(&self) -> Div {
+    pub(super) fn card(&self) -> Div {
         v_flex()
             .p(px(20.0))
             .gap(px(12.0))
@@ -118,6 +118,7 @@ impl Trainer {
     ) -> AnyElement {
         let p = Palette::new(cx);
         let content: AnyElement = match &self.screen {
+            Screen::Onboarding(state) => return self.render_onboarding(*state, cx, p),
             Screen::Typing => self.render_practice(window, cx, p),
             Screen::Results { summary, passed } => {
                 let (summary, passed) = (summary.clone(), *passed);
@@ -381,6 +382,16 @@ impl Trainer {
                                 window.focus(&this.focus, cx);
                                 cx.notify();
                             })),
+                    )
+                    .child(
+                        Button::new("open-onboarding")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Info)
+                            .tooltip("Бағдарламамен танысу")
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.open_onboarding(window, cx)),
+                            ),
                     )
                     .child(
                         Button::new("theme-toggle")

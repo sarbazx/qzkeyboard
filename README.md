@@ -65,6 +65,8 @@ apps** (**Apps & features** on Windows 10).
   6. Free practice: timed tests, word counts, Abai quotes and proverbs
 
   Each lesson unlocks the next once its speed and accuracy goals are met.
+- **First-run setup.** Choose the alphabet and input method, then try the home row. Reopen
+  it any time from the info button in the toolbar.
 - **Finger guidance.** The on-screen keyboard is coloured by finger and highlights the
   next key and the correct Shift. Two drawn hands light the finger to use and flash
   green or red on each press.

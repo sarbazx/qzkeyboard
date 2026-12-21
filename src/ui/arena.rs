@@ -14,6 +14,7 @@ use gpui::{
 };
 use gpui_kit::component::{ActiveTheme as _, Theme, ThemeMode};
 
+use super::onboarding::Onboarding;
 use super::theme::{FONT_SIZE, LINE_HEIGHT, VISIBLE_LINES};
 use super::virtual_keyboard::Flash;
 use crate::curriculum::lessons::{self, LESSONS, is_unlocked};
@@ -28,6 +29,7 @@ pub(super) const SIDEBAR_WIDTH: f32 = 272.0;
 pub(super) const CONTENT_MAX_WIDTH: f32 = 980.0;
 
 pub(super) enum Screen {
+    Onboarding(Onboarding),
     Typing,
     Results { summary: Box<Summary>, passed: bool },
 }
@@ -104,6 +106,9 @@ impl Trainer {
             _ticker: ticker,
         };
         this.start_lesson(lesson);
+        if this.profile.needs_onboarding() {
+            this.screen = Screen::Onboarding(Onboarding::new());
+        }
         this
     }
 
@@ -172,24 +177,23 @@ impl Trainer {
 
     /// Single entry point for typed characters, from either input path.
     fn feed(&mut self, ch: char, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        let script = self.script();
+        if let Screen::Onboarding(state) = &mut self.screen {
+            if let Some(correct) = state.type_char(ch, script) {
+                self.flash_key(ch, correct, now);
+                cx.notify();
+            }
+            return;
+        }
         if !matches!(self.screen, Screen::Typing) {
             return;
         }
-        let now = Instant::now();
         let outcome = self.state.type_char(ch, now);
         if outcome == InputOutcome::Ignored {
             return;
         }
-        if let Some(pos) = find_char(ch, self.script()) {
-            self.flash = Some((
-                Flash {
-                    row: pos.row,
-                    col: pos.col,
-                    correct: outcome == InputOutcome::Correct,
-                },
-                now,
-            ));
-        }
+        self.flash_key(ch, outcome == InputOutcome::Correct, now);
         // Timed tests never run out of words.
         if self.state.time_limit().is_some()
             && self.state.word_count() - self.state.current_word() < 40
@@ -201,6 +205,19 @@ impl Trainer {
             self.finish();
         }
         cx.notify();
+    }
+
+    fn flash_key(&mut self, ch: char, correct: bool, now: Instant) {
+        if let Some(pos) = find_char(ch, self.script()) {
+            self.flash = Some((
+                Flash {
+                    row: pos.row,
+                    col: pos.col,
+                    correct,
+                },
+                now,
+            ));
+        }
     }
 
     fn finish(&mut self) {
@@ -277,6 +294,11 @@ impl Trainer {
             return; // leave cmd-shortcuts (cmd-q, …) to the keymap
         }
         if m.control {
+            // Onboarding has no lesson or sidebar: only the settings it
+            // mentions and the theme can be switched there.
+            if matches!(self.screen, Screen::Onboarding(_)) && !matches!(key, "l" | "e" | "t") {
+                return;
+            }
             let handled = match key {
                 "l" => {
                     let next = match self.script() {
@@ -326,6 +348,21 @@ impl Trainer {
         }
 
         match &self.screen {
+            Screen::Onboarding(state) => {
+                let step = state.step;
+                if self.onboarding_key(key, step) {
+                    cx.stop_propagation();
+                } else {
+                    if self.profile.settings.emulator
+                        && !m.alt
+                        && let Some(ch) = translate(key, m.shift, self.script())
+                    {
+                        self.feed(ch, cx);
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
+            }
             Screen::Results { .. } => {
                 match key {
                     "tab" => self.tab_armed = true,
@@ -423,6 +460,21 @@ impl Trainer {
             .child(word)
             .child(div().w(px(cell)))
             .into_any_element()
+    }
+
+    /// Invisible element that registers the platform text-input handler, so
+    /// OS-level Kazakh input (and IME) is delivered to `replace_text_in_range`.
+    pub(super) fn input_sink(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let entity = cx.entity();
+        let focus = self.focus.clone();
+        canvas(
+            |_, _, _| (),
+            move |bounds, _, window, cx| {
+                window.handle_input(&focus, ElementInputHandler::new(bounds, entity), cx);
+            },
+        )
+        .absolute()
+        .size_full()
     }
 
     pub(super) fn render_typing_area(
@@ -543,19 +595,6 @@ impl Trainer {
             caret.into_any_element()
         };
 
-        // Invisible element that registers the platform text-input handler, so
-        // OS-level Kazakh input (and IME) is delivered to `replace_text_in_range`.
-        let entity = cx.entity();
-        let focus = self.focus.clone();
-        let input_sink = canvas(
-            |_, _, _| (),
-            move |bounds, _, window, cx| {
-                window.handle_input(&focus, ElementInputHandler::new(bounds, entity), cx);
-            },
-        )
-        .absolute()
-        .size_full();
-
         div()
             .relative()
             .w(px(cols as f32 * cell))
@@ -563,7 +602,7 @@ impl Trainer {
             .overflow_hidden()
             .font_family(self.font_family.clone())
             .text_size(px(FONT_SIZE))
-            .child(input_sink)
+            .child(self.input_sink(cx))
             .child(text)
             .child(caret)
     }

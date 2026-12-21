@@ -63,6 +63,8 @@ pub struct Profile {
     /// Lifetime misses per expected character.
     pub key_misses: HashMap<char, u32>,
     pub last_lesson: Option<String>,
+    /// First-run onboarding was finished or skipped.
+    pub onboarded: bool,
 }
 
 const HISTORY_LIMIT: usize = 500;
@@ -96,6 +98,12 @@ impl Profile {
         }
     }
 
+    /// Profiles from before onboarding existed have no flag; anyone with a
+    /// finished lesson already knows the app.
+    pub fn needs_onboarding(&self) -> bool {
+        !self.onboarded && self.history.is_empty()
+    }
+
     pub fn is_passed(&self, lesson_id: &str) -> bool {
         self.lessons.get(lesson_id).is_some_and(|r| r.passed)
     }
@@ -119,5 +127,26 @@ impl Profile {
             let excess = self.history.len() - HISTORY_LIMIT;
             self.history.drain(..excess);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn onboarding_is_only_for_new_profiles() {
+        assert!(Profile::default().needs_onboarding());
+
+        let done: Profile = serde_json::from_str(r#"{"onboarded": true}"#).unwrap();
+        assert!(!done.needs_onboarding());
+
+        // Saved by 1.0.x: no flag, but with history.
+        let old: Profile = serde_json::from_str(
+            r#"{"history": [{"lesson": "1.1", "wpm": 20.0, "raw_wpm": 21.0,
+                "accuracy": 95.0, "consistency": 80.0, "seconds": 30.0, "at": 0}]}"#,
+        )
+        .unwrap();
+        assert!(!old.needs_onboarding());
     }
 }
