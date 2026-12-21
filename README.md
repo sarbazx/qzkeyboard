@@ -18,6 +18,30 @@ which finger to use for every next character. It works on any keyboard: the buil
 layout emulator turns a plain QWERTY keyboard into a Kazakh one, so there is no need
 to switch the system input source.
 
+## Install
+
+Download the latest version from the
+[Releases page](https://github.com/sarbazx/qzkeyboard/releases/latest).
+
+### Windows 10 (1903 or later) / 11
+
+1. Download `qzkeyboard-…-windows-x64-setup.exe` and run it.
+2. The installer is not signed yet, so SmartScreen may appear: choose
+   **More info → Run anyway**, then allow the administrator prompt.
+3. Follow the steps. Tick the desktop shortcut if you want one.
+4. Start **qzkeyboard** from the Start menu.
+
+Nothing else needs to be installed. To update, run the newer setup file over the old
+version; your progress is kept. To remove the app, go to **Settings → Apps → Installed
+apps** (**Apps & features** on Windows 10).
+
+### macOS 11+
+
+1. Download `qzkeyboard-…-macos-universal.zip`, unzip it and move `qzkeyboard.app` to
+   Applications.
+2. The first time, right-click the app and choose **Open**. If macOS says the app is
+   damaged, run `xattr -dr com.apple.quarantine /Applications/qzkeyboard.app`.
+
 ## Screenshots
 
 | Practice | Results |
