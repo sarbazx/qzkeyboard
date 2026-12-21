@@ -12,7 +12,7 @@ use gpui::{
     prelude::FluentBuilder as _, px, relative,
 };
 use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _,
+    ActiveTheme as _, ColorName, Icon, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
     h_flex,
     kbd::Kbd,
@@ -108,6 +108,12 @@ impl Palette {
                     .child(hint.unwrap_or_else(|| "\u{a0}".to_string())),
             )
     }
+}
+
+/// Input-mode tag. The kit's `info`/`warning` tags put coloured text on a
+/// bright fill, which is hard to read; tinted `color` tags stay legible.
+fn mode_tag(color: ColorName) -> Tag {
+    Tag::color(color).small().flex_none()
 }
 
 impl Trainer {
@@ -460,21 +466,26 @@ impl Trainer {
                     .justify_between()
                     .gap(px(12.0))
                     .child(
+                        // Long hints wrap instead of pushing the tag out of the card.
                         h_flex()
+                            .flex_1()
+                            .min_w(px(0.0))
                             .gap(px(8.0))
                             .text_sm()
                             .text_color(p.muted_foreground)
-                            .child(Icon::new(IconName::Info).small())
-                            .child(if lesson.hint.is_empty() {
-                                "Бос орын — келесі сөз. Backspace — түзету.".to_string()
-                            } else {
-                                lesson.hint.to_string()
-                            }),
+                            .child(Icon::new(IconName::Info).small().flex_none())
+                            .child(div().flex_1().min_w(px(0.0)).child(
+                                if lesson.hint.is_empty() {
+                                    "Бос орын — келесі сөз. Backspace — түзету."
+                                } else {
+                                    lesson.hint
+                                },
+                            )),
                     )
                     .child(if emulator {
-                        Tag::info().small().child("эмулятор: QWERTY → қазақша")
+                        mode_tag(ColorName::Blue).child("эмулятор: QWERTY → қазақша")
                     } else {
-                        Tag::warning().small().child("жүйелік «Қазақша» енгізу")
+                        mode_tag(ColorName::Purple).child("жүйелік «Қазақша» енгізу")
                     }),
             )
             .child(
